@@ -289,6 +289,72 @@ metadata: "unexpected"
     ]
 
 
+@pytest.mark.parametrize("suffix", ["json", "yaml"])
+@pytest.mark.parametrize(
+    "fields,expected",
+    [
+        ('"template": {}, "template": {"id": "business-card"}', "template"),
+        ('"identity": {"email": [], "email": "last@example.com"}', "identity.email"),
+        ('"template": {"id": "old", "id": "business-card"}', "template.id"),
+        ('"template": {"options": {"include_qr": true, "include_qr": false}}', "template.options.include_qr"),
+        ('"assets": {"logo": "a.png", "logo": "b.png"}', "assets.logo"),
+    ],
+)
+def test_duplicate_keys_are_rejected_at_each_mapping_level(suffix, fields, expected):
+    result = load_and_validate_request("{" + fields + "}", source_name=f"duplicate.{suffix}")
+
+    assert result.outcome == ValidationOutcome.REJECTED
+    assert result.request is None
+    assert len(result.issues) == 1
+    issue = result.issues[0]
+    assert issue.code == ValidationCode.CONTRACT_ERROR
+    assert issue.field == expected
+    assert "duplicate" in issue.message.lower()
+
+
+def test_duplicate_keys_are_reported_once_in_field_order():
+    result = load_and_validate_request(
+        'template: {id: first, id: second}\nidentity: {on: a, on: b, on: c}\n',
+        source_name="duplicates.yaml",
+    )
+
+    assert [issue.field for issue in result.issues] == ["identity.True", "template.id"]
+    assert all(issue.code == ValidationCode.CONTRACT_ERROR for issue in result.issues)
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("identity: {<<: {email: a, email: b}}", "identity.email"),
+        ("template: {<<: [{options: {include_qr: yes, include_qr: no}}]}", "template.options.include_qr"),
+        ("identity: {<<: {role: Writer}, <<: {email: a}}", "identity.<<"),
+    ],
+)
+def test_duplicate_keys_in_yaml_merges_are_reported_at_their_field_path(source, expected):
+    result = load_and_validate_request(source, source_name="merged.yaml")
+
+    assert result.outcome == ValidationOutcome.REJECTED
+    assert [(issue.code, issue.field) for issue in result.issues] == [(ValidationCode.CONTRACT_ERROR, expected)]
+
+
+def test_yaml_merge_override_and_alias_are_not_duplicate_keys():
+    result = load_and_validate_request(
+        """
+identity:
+  <<: &profile {role: Writer, full_name: Example}
+  role: Editor
+  email: example@example.com
+  organization: &name Studio
+  department: *name
+template: {id: business-card}
+""",
+        source_name="merged.yaml",
+    )
+
+    assert result.outcome == ValidationOutcome.ACCEPTED
+    assert result.request.identity.role == "Editor"
+
+
 def test_invalid_template_options_are_reported():
     payload = """
 identity:

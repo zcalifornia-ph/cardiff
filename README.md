@@ -131,6 +131,7 @@ The current codebase can validate a single-record render request and render the 
 Supported behavior today:
 
 - load JSON and YAML request files into one canonical request model
+- reject duplicate JSON and YAML request keys and report their field paths
 - validate required identity fields, supported template options, and approved asset paths before rendering
 - render the approved `business-card` template to a requested PDF path
 - preprocess the template's `\cardiffqr[...]` directive into a generated QR PNG or deterministic placeholder, depending on adapter mode

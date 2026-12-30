@@ -68,6 +68,7 @@ Each issue includes:
 - Request files are read as strict UTF-8; an optional UTF-8 byte-order mark is stripped for both formats. Undecodable files (including UTF-16 and UTF-32) are rejected with `contract_error` on field `$` instead of being decoded lossily.
 - Validation errors are returned before any render pipeline exists.
 - Unknown fields are rejected instead of ignored so downstream CLI, batch, and API consumers cannot drift silently.
+- Duplicate keys in a JSON or YAML request are rejected at every mapping level before field validation. Each repeated field produces one `contract_error` with its path (for example, `identity.email`). Issues are sorted by path. A YAML mapping may explicitly override an inherited value. To merge multiple sources, use a sequence under one `<<` key.
 - Field names must be strings. YAML 1.1 keys such as `1`, `on`, `yes`, or `null` load as non-string values; they are rejected as `unknown_field` with a string `field` label (for example `"1"`, `"identity.True"`, or `"assets.None"`), even when that label matches a supported name.
 - Canonical requests preserve the original business text, so non-TeX consumers such as the QR vCard payload receive it unchanged. `sanitize_render_fields()` returns a TeX-ready copy with LaTeX-significant characters escaped exactly once; the render pipeline applies it when filling template placeholders.
 

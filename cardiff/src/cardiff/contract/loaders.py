@@ -220,7 +220,8 @@
 from __future__ import annotations
 
 import codecs
-from collections.abc import Mapping
+from collections import deque
+from collections.abc import Iterator, Mapping
 import io
 import json
 from pathlib import Path
@@ -229,7 +230,7 @@ import yaml
 
 from .errors import ValidationCode, ValidationOutcome
 from .models import RawRequestDocument, ValidationIssue, ValidationResult
-from .validation import validate_render_request
+from .validation import _finalize_issues, _key_label, validate_render_request
 
 # UTF-32 BOMs are checked first because the UTF-32-LE BOM begins with the UTF-16-LE BOM.
 _UNSUPPORTED_BOMS = (
@@ -304,6 +305,9 @@ def parse_render_request(
         )
         return ValidationResult(outcome=ValidationOutcome.REJECTED, issues=(issue,))
 
+    if issues := _duplicate_issues(payload):
+        return ValidationResult(outcome=ValidationOutcome.REJECTED, issues=issues)
+
     return validate_render_request(
         payload,
         approved_asset_roots=approved_asset_roots,
@@ -350,11 +354,82 @@ def _describe_decode_error(data: bytes, error: UnicodeDecodeError) -> str:
     return f"request files must be UTF-8 encoded: {error}"
 
 
+class _RequestMapping(dict[object, object]):
+    """Keep the original pairs until we can report their full paths."""
+
+    def __init__(self, pairs: list[tuple[object, object]] | None = None):
+        self.pairs = pairs or []
+        self.merges: list[object] = []
+        super().__init__(self.pairs)
+
+
+class _RequestLoader(yaml.SafeLoader):
+    """Keep request-specific construction local to this safe loader."""
+
+    def __init__(self, stream: str):
+        super().__init__(stream)
+        self.entries = {}
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        # PyYAML recursively flattens merge sources in place. Keep their
+        # explicit entries separate so overriding an inherited field is valid.
+        if node not in self.entries:
+            self.entries[node] = tuple(node.value)
+        super().flatten_mapping(node)
+
+
+def _construct_request_mapping(loader: _RequestLoader, node: yaml.MappingNode) -> Iterator[_RequestMapping]:
+    mapping = _RequestMapping()
+    yield mapping  # PyYAML needs the container first to resolve recursive aliases.
+    mapping.update(loader.construct_mapping(node))
+    for key, value in loader.entries[node]:
+        if key.tag == "tag:yaml.org,2002:merge":
+            mapping.merges.append(loader.construct_object(value))
+        else:
+            mapping.pairs.append((loader.construct_object(key), loader.construct_object(value)))
+
+
+_RequestLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_request_mapping)
+
+
+def _duplicate_issues(payload: Mapping[str, object]) -> tuple[ValidationIssue, ...]:
+    duplicates: set[str] = set()
+    visited: set[int] = set()
+    pending: deque[tuple[str, object]] = deque([("", payload)])
+    while pending:
+        path, value = pending.popleft()
+        if not isinstance(value, (_RequestMapping, list)) or id(value) in visited:
+            continue
+        visited.add(id(value))
+        if isinstance(value, list):
+            pending.extend((f"{path}[{index}]", item) for index, item in enumerate(value))
+            continue
+
+        if len(value.merges) > 1:
+            duplicates.add(f"{path}.<<" if path else "<<")
+        for merge in value.merges:
+            sources = merge if isinstance(merge, list) else [merge]
+            pending.extend((path, source) for source in sources)
+
+        seen: set[object] = set()
+        for key, item in value.pairs:
+            field = f"{path}.{_key_label(key)}" if path else _key_label(key)
+            if key in seen:
+                duplicates.add(field)
+            seen.add(key)
+            pending.append((field, item))
+
+    return _finalize_issues(
+        ValidationIssue(code=ValidationCode.CONTRACT_ERROR, field=field, message="duplicate key in request mapping")
+        for field in duplicates
+    )
+
+
 def _decode_mapping(raw_document: RawRequestDocument) -> Mapping[str, object]:
     if raw_document.source_format == "json":
-        payload = json.loads(raw_document.content)
+        payload = json.loads(raw_document.content, object_pairs_hook=_RequestMapping)
     else:
-        payload = yaml.safe_load(raw_document.content)
+        payload = yaml.load(raw_document.content, Loader=_RequestLoader)
 
     if not isinstance(payload, Mapping):
         raise TypeError("request document must decode into a mapping")

@@ -25,6 +25,7 @@ The current public MVP includes:
 ## Acceptance Baseline
 
 - JSON and YAML single-record inputs validate against one canonical request model before rendering.
+- Request documents must use unique keys within each mapping. Validation reports the path of each repeated field.
 - The approved `business-card` template renders to a requested PDF path.
 - CLI `validate` and `render` return actionable structured results with non-zero exits on failure.
 - Deterministic runs can compare normalized evidence against the approved reference record.

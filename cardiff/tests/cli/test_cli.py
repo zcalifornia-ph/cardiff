@@ -265,6 +265,23 @@ def test_validate_command_accepts_the_approved_sample():
     assert 'Validated' in stderr
 
 
+def test_validate_command_rejects_a_repeated_email(tmp_path):
+    request_path = tmp_path / 'duplicate.yaml'
+    request_path.write_text(
+        'identity:\n  full_name: Example\n  role: Writer\n'
+        '  email: first@example.com\n  email: last@example.com\n'
+        'template:\n  id: business-card\n',
+        encoding='utf-8',
+    )
+
+    exit_code, payload, _ = _run_cli(['validate', str(request_path)])
+
+    assert exit_code == 1
+    assert payload['status'] == 'rejected'
+    assert payload['issues'][0]['code'] == 'contract_error'
+    assert payload['issues'][0]['field'] == 'identity.email'
+
+
 def test_validate_command_returns_structured_issues_for_invalid_request():
     exit_code, payload, stderr = _run_cli(
         [

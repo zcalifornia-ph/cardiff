@@ -13,6 +13,7 @@ python -m cardiff validate tests/fixtures/requests/valid-request.yaml --approved
 ```
 
 The command prints one JSON status object to standard output and returns exit code `0` when the request is accepted.
+If a JSON or YAML request repeats a key, `validate` exits with code `1`. Look for the repeated field path, such as `identity.email`, in the `contract_error` issue and keep one value for that key.
 
 Request files must be UTF-8 encoded. A leading UTF-8 byte-order mark is accepted for both JSON and YAML. Files that are not valid UTF-8 (for example UTF-16 files saved by some Windows editors or shells) are rejected with a `contract_error` issue on field `$` and exit code `1`, for both `validate` and `render`. Re-save such files as UTF-8.
 
