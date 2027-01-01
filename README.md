@@ -170,7 +170,7 @@ Current commands:
 - **Python 3.12 or newer.** `cardiff/pyproject.toml` requires Python `>=3.12`; CI currently tests Python `3.12` and `3.13`.
 - **pip**, included with Python, to install the project. Cardiff's build configuration requires `setuptools>=68`.
 - The package dependencies are installed by pip: `PyYAML>=6,<7` and `segno>=1.6,<2`. The development dependency is `pytest>=8,<9`.
-- **Optional:** XeLaTeX on `PATH` for Unicode-safe real PDF rendering. No XeLaTeX version is pinned in the repository. Without it, Cardiff uses its deterministic fallback, which supports ASCII-only preview/title text.
+- **Optional:** XeLaTeX on `PATH` for Unicode-safe real PDF rendering. No XeLaTeX version is pinned in the repository. Without it, Cardiff uses its deterministic fallback, which supports ASCII-only preview/title text. Cardiff reads XeLaTeX diagnostics as UTF-8, including on Windows.
 
 Before cloning the project, install Git and Python 3.12 or newer. Use the commands for your operating system:
 
