@@ -331,7 +331,8 @@ class XeLaTeXAdapter(BaseTeXAdapter):
                 ],
                 cwd=temp_root,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if completed.returncode != 0:
@@ -369,7 +370,8 @@ class XeLaTeXAdapter(BaseTeXAdapter):
         completed = subprocess.run(
             [compiler_path, "--version"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if completed.returncode != 0 or not completed.stdout.strip():

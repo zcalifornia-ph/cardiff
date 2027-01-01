@@ -221,6 +221,8 @@ from dataclasses import replace
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -608,10 +610,43 @@ def test_empty_optional_fields_do_not_leave_bare_line_breaks(keep_organization, 
     _assert_no_empty_line_breaks(result.rendered_tex)
 
 
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_xelatex_decodes_compiler_output(tmp_path, monkeypatch, exit_code):
+    # Exercise subprocess decoding even without XeLaTeX or a Windows locale.
+    run = subprocess.run
+
+    def run_compiler(args, **kwargs):
+        if "--version" in args:
+            return run(args, **kwargs)
+        script = rf"""
+from pathlib import Path
+import sys
+sys.stdout.buffer.write(b"warning: \xc3\x81\xff")
+sys.stderr.buffer.write(b"diagnostic: \x81")
+Path("cardiff-render.pdf").write_bytes(b"pdf")
+sys.exit({exit_code})
+"""
+        return run([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run_compiler)
+    adapter = XeLaTeXAdapter(command=sys.executable)
+
+    def compile_card():
+        return adapter.compile(
+            "", tmp_path / "card.pdf", page_size_pt=(100, 50), preview_lines=(), title=""
+        )
+
+    if exit_code:
+        with pytest.raises(RenderingError, match="diagnostic: \ufffd"):
+            compile_card()
+    else:
+        assert compile_card().diagnostics == ("warning: Á\ufffd", "diagnostic: \ufffd")
+
+
 @pytest.mark.skipif(shutil.which("xelatex") is None, reason="xelatex is not installed")
 @pytest.mark.parametrize(
     "variant",
-    ["sample", "without-organization-and-address", "without-address"],
+    ["sample", "without-organization-and-address", "without-address", "accented-organization"],
 )
 def test_bundled_template_compiles_with_xelatex(variant, tmp_path):
     request = _load_request()
@@ -619,6 +654,8 @@ def test_bundled_template_compiles_with_xelatex(variant, tmp_path):
         request = _without_optional_fields(request)
     elif variant == "without-address":
         request = _without_optional_fields(request, keep_organization=True)
+    elif variant == "accented-organization":
+        request = replace(request, identity=replace(request.identity, organization="Á" * 60))
 
     result = render_request_to_pdf(
         request,
